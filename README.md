@@ -86,13 +86,20 @@ In a second terminal:
 pnpm run build:packages
 pnpm db:migrate
 pnpm db:seed-staff -- --phone 9000000001 --name "Ops Admin" --role admin   # first back-office user
-pnpm dev:api             # http://localhost:4000
+pnpm dev:api             # http://localhost:4000 (API docs: http://localhost:4000/docs)
 pnpm dev:worker          # outbox + notifications
 pnpm dev:web             # http://localhost:3000
 ```
 
 In development the OTP is shown on the login screen (`OTP_DEV_ECHO=true`) and SMS/WhatsApp messages
 are printed to the API/worker console. Admins are asked to set up an authenticator app on first sign-in.
+
+**One-person back office:** set `SINGLE_OPERATOR_MODE=true` in `.env` (and restart the API) when the admin is the
+only back-office employee. The admin then does every step (QC, valuation, route, offers, purchase orders, payments)
+and may approve their own offers, document checks, expenses and payouts; with a team, leave it `false` so a second
+person checks each of those. The admin adds and removes inspectors under **Team** and approves their phones under
+**Devices**; customers need no setup (anyone who signs in with a phone number is one). Each seller lead shows its
+**Next step**.
 
 **Try the inspection flow without a phone:** create an inspector
 (`pnpm db:seed-staff -- --phone 9000000003 --name "Demo Inspector" --role inspector`), schedule an inspection
@@ -133,6 +140,7 @@ before you publish. Stock that is ready can also go straight to **Stock → Trad
 
 ```bash
 pnpm db:verify           # integrity checks on the database (ledger, invariants, migrations)
+pnpm db:schema-doc       # regenerate docs/db-schema.html (searchable view of every table, key and index)
 pnpm db:backup           # pg_dump backup + SHA-256 (needs PostgreSQL 16 client tools / PG_BIN)
 pnpm db:restore-drill    # backup → restore into a scratch DB → verify → drop
 ```

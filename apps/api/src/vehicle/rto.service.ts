@@ -104,7 +104,7 @@ export class RtoTransfersService {
       if (t.status !== 'documents_pending' && t.status !== 'rejected') throw Errors.invalidTransition(t.status, 'verify document');
       const d = await trx.selectFrom('vehicle.rto_transfer_documents').select(['id', 'uploaded_by']).where('transfer_id', '=', id).where('doc_type', '=', docType).executeTakeFirst();
       if (!d) throw Errors.notFound('Document');
-      if (d.uploaded_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone other than the uploader must check this document');
+      this.authz.requireSecondPerson(actor, d.uploaded_by, 'Someone other than the uploader must check this document');
       if (input.status === 'rejected' && !input.note) throw Errors.validation('Say what is wrong with the document');
       await trx
         .updateTable('vehicle.rto_transfer_documents')

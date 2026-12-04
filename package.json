@@ -20,6 +20,7 @@
     "dev:worker": "pnpm --filter @trust-drive/api run dev:worker",
     "dev:web": "pnpm --filter @trust-drive/web run dev",
     "db:verify": "node tools/db/verify.mjs",
+    "db:schema-doc": "node tools/db/schema-doc.mjs",
     "db:backup": "node tools/db/backup.mjs",
     "db:restore-drill": "node tools/db/restore-drill.mjs"
   },

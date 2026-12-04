@@ -161,7 +161,7 @@ export class DealersService {
     await this.db.transaction().execute(async (trx) => {
       const d = await trx.selectFrom('identity.dealer_documents').select(['uploaded_by']).where('organisation_id', '=', orgId).where('doc_type', '=', docType).forUpdate().executeTakeFirst();
       if (!d) throw Errors.notFound('Document');
-      if (d.uploaded_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'You cannot verify a document you uploaded');
+      this.authz.requireSecondPerson(actor, d.uploaded_by, 'You cannot verify a document you uploaded');
       await trx
         .updateTable('identity.dealer_documents')
         .set({ status: input.status, verified_by: actor.userId, verified_at: new Date(), note: input.note ?? null })

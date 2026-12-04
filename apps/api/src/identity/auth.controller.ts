@@ -117,6 +117,7 @@ export class AuthController {
       roles: actor.roles.map((r) => ({ id: r.assignmentId, role: r.role, scope_type: r.scopeType, scope_id: r.scopeId })),
       permissions: this.authz.permissions(actor),
       mfa: actor.mfa,
+      can_approve_own_work: this.authz.canApproveOwnWork(actor),
     };
   }
 }

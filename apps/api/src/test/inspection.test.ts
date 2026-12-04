@@ -61,7 +61,8 @@ async function pull(t: TestApp, ins: Inspector) {
 
 /** Requests an upload slot for an inspection photo. Returns the media id and a function that uploads + completes it. */
 async function photoSlot(t: TestApp, ins: Inspector) {
-  const bytes = Buffer.from(`jpeg-${randomUUID()}`);
+  // JPEG start-of-image marker, then unique bytes (dev storage reports the type from the first bytes).
+  const bytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(`jpeg-${randomUUID()}`)]);
   const id = randomUUID();
   const slot = await ins.session
     .auth(t.http.post('/v1/media/upload-slots'))
@@ -205,6 +206,20 @@ describe('inspection & QC (Phase 2)', () => {
     const claimed = await qc.auth(t.http.post(`/v1/ops/inspections/${cap.inspectionId}/qc/claim`)).expect(200);
     expect(claimed.body.data.status).toBe('in_qc');
     expect(claimed.body.data.media.length).toBe(Object.keys(cap.shotMedia).length);
+
+    // QC can open the photos. They are internal media: readable by staff who work with inspections in the
+    // car's city, not by other users and not by a QC reviewer scoped to another city.
+    const photo = Object.values(cap.shotMedia)[0]!;
+    const link = await qc.auth(t.http.get(`/v1/media/${photo}/url`)).expect(200);
+    expect(link.body.data.url).toContain('/v1/dev-storage/');
+    const file = new URL(link.body.data.url);
+    const download = await t.http.get(file.pathname + file.search).expect(200);
+    expect(download.headers['content-type']).toBe('image/jpeg'); // the API sends nosniff: browsers need the type
+    await (await login(t, randomPhone())).auth(t.http.get(`/v1/media/${photo}/url`)).expect(404);
+    const [caseCity] = await migratorQuery<{ city_id: string }>(`select city_id from acquisition.acquisition_cases where id = $1`, [c.caseId]);
+    const [otherCity] = await migratorQuery<{ id: string }>(`select id from vehicle.cities where id <> $1 limit 1`, [caseCity!.city_id]);
+    await (await loginStaff(t, 'qc_reviewer', { type: 'city', id: caseCity!.city_id })).auth(t.http.get(`/v1/media/${photo}/url`)).expect(200);
+    await (await loginStaff(t, 'qc_reviewer', { type: 'city', id: otherCity!.id })).auth(t.http.get(`/v1/media/${photo}/url`)).expect(404);
 
     // A second reviewer cannot take it while the lease is active.
     const qc2 = await loginStaff(t, 'qc_reviewer');

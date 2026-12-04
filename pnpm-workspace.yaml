@@ -14,6 +14,8 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+  # Install-time telemetry pulled in by swagger-ui-dist (@nestjs/swagger): not needed, never run.
+  '@scarf/scarf': false
 
 # Security overrides for transitive dependencies (docs/adr/0008-launch-readiness.md).
 overrides:

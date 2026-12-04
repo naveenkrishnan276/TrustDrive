@@ -96,7 +96,7 @@ export function PurchasePanel({ caseId, vehicleId, onChanged }: { caseId: string
           maxPurchase={routing.valuation?.max_purchase_paise ?? 0}
           canCreate={can('acquisition.offer.manage') && routing.decision.status === 'active' && !po}
           canApprove={can('acquisition.offer.approve')}
-          myId={me?.id ?? ''}
+          myId={me?.can_approve_own_work ? '' : (me?.id ?? '')}
           busy={busy}
           onCreate={(amount, hours, conditions) => run(() => api(`/ops/cases/${caseId}/offers`, { method: 'POST', json: { amount_paise: amount, valid_hours: hours, conditions } }))}
           onAction={(o, action) => run(() => api(`/ops/offers/${o.id}/${action}`, { method: 'POST', json: { version: o.version } }))}

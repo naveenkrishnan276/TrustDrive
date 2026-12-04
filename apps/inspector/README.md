@@ -27,6 +27,10 @@ npm install
 EXPO_PUBLIC_API_URL=http://<your-computer-LAN-IP>:4000 npx expo start
 ```
 
+On a physical phone, also set `PUBLIC_API_BASE_URL=http://<your-computer-LAN-IP>:4000` in the repository's `.env`
+and restart the API: photo upload links are built from it, and `localhost` on a phone is the phone itself
+(uploads then never arrive and the submission waits forever).
+
 Scan the QR code with Expo Go or a development build, or press `a` for an Android emulator
 (the default API URL for the emulator is `http://10.0.2.2:4000`).
 

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { DeviceView } from '@trust-drive/contracts';
+import type { DeviceView, StaffDeviceRow } from '@trust-drive/contracts';
 import { normalizeIndianMobile, PRIVILEGED_ROLES, ROLES, staffDeviceMachine, type Role } from '@trust-drive/domain';
 import { sql } from 'kysely';
 import { DB, isUniqueViolation, type Db } from '../db/database';
@@ -189,11 +189,24 @@ export class StaffService {
     return this.toDevice(row);
   }
 
-  async listDevices(actor: Actor, status?: string) {
+  async listDevices(actor: Actor, status?: string): Promise<StaffDeviceRow[]> {
     this.authz.require(actor, 'identity.device.manage');
-    let q = this.db.selectFrom('identity.staff_devices').selectAll().orderBy('created_at', 'desc').limit(200);
-    if (status) q = q.where('status', '=', status as 'pending');
-    return (await q.execute()).map((d) => this.toDevice(d));
+    let q = this.db
+      .selectFrom('identity.staff_devices as d')
+      .innerJoin('identity.users as u', 'u.id', 'd.user_id')
+      .selectAll('d')
+      .select(['u.name as user_name', 'u.phone_e164 as user_phone'])
+      .orderBy('d.created_at', 'desc')
+      .limit(200);
+    if (status) q = q.where('d.status', '=', status as 'pending');
+    return (await q.execute()).map((d) => ({
+      ...this.toDevice(d),
+      version: d.version,
+      user_name: d.user_name,
+      user_phone: d.user_phone,
+      approved_at: d.approved_at?.toISOString() ?? null,
+      revoked_at: d.revoked_at?.toISOString() ?? null,
+    }));
   }
 
   async decideDevice(actor: Actor, deviceId: string, event: 'approve' | 'revoke', version: number, meta: RequestMeta) {

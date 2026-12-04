@@ -2,6 +2,7 @@
 
 import type { OpsCaseDetail } from '@trust-drive/contracts';
 import { formatINR } from '@trust-drive/domain';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { EvaluationPanel } from '@/components/evaluation-panel';
@@ -17,6 +18,51 @@ const ACTIONS: Record<string, { label: string; path: string; needsReason: boolea
   close_lost: { label: 'Close: seller not interested', path: 'close', needsReason: true, variant: 'secondary' },
   mark_duplicate: { label: 'Mark duplicate', path: 'mark-duplicate', needsReason: true, variant: 'secondary' },
 };
+
+/** The steps of a seller lead, in order, and what to do at each one. */
+const STEPS = ['Contact seller', 'Book inspection', 'Inspect & QC', 'Valuation', 'Choose route', 'Buy / sell', 'Done'] as const;
+const NEXT: Record<string, { step: number; text: string; link?: { href: string; label: string } }> = {
+  new: { step: 0, text: 'Call the seller, then press "Mark contacted (qualify)" under Actions.' },
+  qualifying: { step: 1, text: 'Book the inspection in the Inspection section below: pick a time and an inspector.' },
+  evaluation_scheduled: {
+    step: 2,
+    text: 'The inspector checks the car in the inspector app. Once it is submitted, open the QC queue, review the photos and approve it.',
+    link: { href: '/ops/qc', label: 'Open QC queue' },
+  },
+  evaluated: { step: 3, text: 'Enter the retail price estimate in the Valuation section below.' },
+  awaiting_decision: { step: 4, text: 'Choose how to sell this car in the Route section below.' },
+  route_active: { step: 5, text: 'Follow the route below: make an offer, the seller accepts, then the purchase order and payment.' },
+  completed: { step: 6, text: 'This car is done.' },
+};
+
+function NextStep({ status }: { status: string }) {
+  const n = NEXT[status];
+  if (!n) return <Alert kind="info">This lead is closed ({status.replace(/_/g, ' ')}). Nothing more to do.</Alert>;
+  return (
+    <Card className="space-y-3 border-brand-500">
+      <ol className="flex flex-wrap gap-1 text-xs">
+        {STEPS.map((label, i) => (
+          <li
+            key={label}
+            className={`rounded-full px-2 py-1 ${
+              i < n.step ? 'bg-canvas text-muted line-through' : i === n.step ? 'bg-brand-500 font-semibold text-white' : 'bg-canvas text-muted'
+            }`}
+          >
+            {i + 1}. {label}
+          </li>
+        ))}
+      </ol>
+      <p className="text-sm">
+        <strong>Next step:</strong> {n.text}{' '}
+        {n.link && (
+          <Link href={n.link.href} className="font-medium text-brand-600 underline">
+            {n.link.label}
+          </Link>
+        )}
+      </p>
+    </Card>
+  );
+}
 
 export default function OpsCaseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -116,6 +162,8 @@ export default function OpsCaseDetailPage() {
           <Alert>The same car was submitted by different people. Confirm who the registered owner is before going further.</Alert>
         )}
       </Card>
+
+      <NextStep status={c.status} />
 
       {c.allowed_events.length > 0 && (
         <Card className="space-y-3">

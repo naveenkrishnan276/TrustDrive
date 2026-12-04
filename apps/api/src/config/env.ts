@@ -53,6 +53,13 @@ const schema = z.object({
   LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
   /** Bearer token for GET /metrics. Required in production; when unset elsewhere the endpoint is open. */
   METRICS_TOKEN: z.string().min(24).optional(),
+  /** Swagger UI at /docs and OpenAPI JSON at /docs-json. Default: on in development, off in test and production. */
+  API_DOCS_ENABLED: z.enum(['true', 'false']).optional(),
+  /**
+   * A company run by one back-office person: the admin may approve their own work (offers, document checks,
+   * expenses, payouts) instead of needing a second person. Off by default (the two-person rule applies).
+   */
+  SINGLE_OPERATOR_MODE: z.enum(['true', 'false']).default('false'),
   /** Requests per minute per client IP across the API (in-memory, per instance). */
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).default(600),
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
@@ -66,7 +73,7 @@ const schema = z.object({
   S3_BUCKET_PUBLIC: z.string().default('td-public'),
 });
 
-export type AppConfig = z.infer<typeof schema> & { otpDevEcho: boolean; isProduction: boolean };
+export type AppConfig = z.infer<typeof schema> & { otpDevEcho: boolean; isProduction: boolean; apiDocsEnabled: boolean; singleOperator: boolean };
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = schema.safeParse(env);
@@ -99,7 +106,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (cfg.PAYOUT_PROVIDER === 'razorpayx' && (!cfg.RAZORPAYX_KEY_ID || !cfg.RAZORPAYX_KEY_SECRET || !cfg.RAZORPAYX_WEBHOOK_SECRET || !cfg.RAZORPAYX_ACCOUNT_NUMBER)) {
     throw new Error('RAZORPAYX_KEY_ID, RAZORPAYX_KEY_SECRET, RAZORPAYX_WEBHOOK_SECRET and RAZORPAYX_ACCOUNT_NUMBER are required for PAYOUT_PROVIDER=razorpayx');
   }
-  return { ...cfg, LOG_FORMAT: cfg.LOG_FORMAT ?? (isProduction ? 'json' : 'pretty'), otpDevEcho: !isProduction && cfg.OTP_DEV_ECHO === true, isProduction };
+  const apiDocsEnabled = cfg.API_DOCS_ENABLED ? cfg.API_DOCS_ENABLED === 'true' : cfg.NODE_ENV === 'development';
+  return { ...cfg, LOG_FORMAT: cfg.LOG_FORMAT ?? (isProduction ? 'json' : 'pretty'), otpDevEcho: !isProduction && cfg.OTP_DEV_ECHO === true, isProduction, apiDocsEnabled, singleOperator: cfg.SINGLE_OPERATOR_MODE === 'true' };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');

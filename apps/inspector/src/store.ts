@@ -226,6 +226,19 @@ export function hasUnattachedMedia(inspectionId: string): boolean {
   return !!db.getFirstSync('SELECT 1 FROM media WHERE inspection_id = ? AND attach_queued = 0', [inspectionId]);
 }
 
+/**
+ * True while the inspection has changes queued after this one. A SUBMIT must reach the server last:
+ * photos attached while the phone was offline are queued after the SUBMIT the inspector already pressed.
+ */
+export function hasLaterPendingMutations(inspectionId: string, seq: number): boolean {
+  return !!db.getFirstSync("SELECT 1 FROM mutations WHERE inspection_id = ? AND state = 'pending' AND seq > ?", [inspectionId, seq]);
+}
+
+/** The most recent submission of this inspection (null if never submitted). */
+export function latestSubmit(inspectionId: string): QueuedMutation | null {
+  return db.getFirstSync<QueuedMutation>("SELECT * FROM mutations WHERE inspection_id = ? AND type = 'SUBMIT_INSPECTION' ORDER BY seq DESC LIMIT 1", [inspectionId]) ?? null;
+}
+
 export interface SyncCounts {
   pendingMutations: number;
   rejected: number;

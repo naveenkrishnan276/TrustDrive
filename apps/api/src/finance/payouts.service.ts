@@ -62,9 +62,7 @@ export class PayoutsService {
         now: new Date(),
       });
       if (blockers.length) throw new AppError('PAYOUT_NOT_SENDABLE', 409, blockers.join('. '));
-      if (acc!.added_via === 'staff' && acc!.added_by === actor.userId) {
-        throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone else must send money to a bank account you entered');
-      }
+      if (acc!.added_via === 'staff') this.authz.requireSecondPerson(actor, acc!.added_by, 'Someone else must send money to a bank account you entered');
       if (!acc!.provider_fund_account_id) throw new AppError('PAYOUT_NOT_SENDABLE', 409, 'The bank account is not registered with the payout provider');
       const attempt = p.attempts + 1;
       await this.transitions.apply(trx, {

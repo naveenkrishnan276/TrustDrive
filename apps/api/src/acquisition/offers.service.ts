@@ -110,7 +110,7 @@ export class OffersService {
   async approve(actor: Actor, offerId: string, version: number, meta: RequestMeta): Promise<OfferView> {
     await this.db.transaction().execute(async (trx) => {
       const o = await this.lockOffer(trx, actor, offerId, 'acquisition.offer.approve');
-      if (o.created_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone else must approve an offer you created');
+      this.authz.requireSecondPerson(actor, o.created_by, 'Someone else must approve an offer you created');
       await this.transitions.apply(trx, {
         machine: purchaseOfferMachine,
         table: ['acquisition', 'purchase_offers'],

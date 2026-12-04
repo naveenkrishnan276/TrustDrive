@@ -153,6 +153,10 @@ export class RazorpayXProvider implements PayoutProvider {
  *  …2222 the payout fails · …3333 the payout is processed and later reversed · anything else succeeds.
  * Payouts start `processing`; they complete on the next status fetch (reconciliation) or a signed webhook
  * built with `webhook()`. Refused in production by config validation.
+ *
+ * The ids it issues carry what decides the outcome (the account's last four digits; the holder's name for a
+ * validation), so another process (the worker's reconciliation) or the API after a restart gives the same
+ * answer. Kept only in memory, a payout sent by the API was "Unknown" to the worker and failed.
  */
 export class SimulatedPayoutProvider implements PayoutProvider {
   readonly name = 'simulated' as const;
@@ -169,15 +173,16 @@ export class SimulatedPayoutProvider implements PayoutProvider {
   }
 
   async addAccount(a: { holderName: string; ifsc: string; accountNumber: string }) {
-    const fundAccountId = `sim_fa_${randomBytes(6).toString('hex')}`;
+    const last4 = a.accountNumber.slice(-4);
+    const fundAccountId = `sim_fa_${last4}_${randomBytes(6).toString('hex')}`;
     this.accounts.set(fundAccountId, a.accountNumber);
-    const validationId = `sim_fav_${randomBytes(6).toString('hex')}`;
+    const validationId = `sim_fav_${last4}_${Buffer.from(a.holderName).toString('base64url')}_${randomBytes(4).toString('hex')}`;
     this.validations.set(validationId, { accountNumber: a.accountNumber, holderName: a.holderName, polls: 0 });
     return { contactId: `sim_cont_${randomBytes(6).toString('hex')}`, fundAccountId, validationId, result: this.validation(a.accountNumber, a.holderName, true) };
   }
 
   async fetchValidation(validationId: string) {
-    const v = this.validations.get(validationId);
+    const v = this.validations.get(validationId) ?? this.fromValidationId(validationId);
     if (!v) return { state: 'failed' as const, valid: false, registeredName: null, reason: 'Unknown validation' };
     v.polls++;
     return this.validation(v.accountNumber, v.holderName, false);
@@ -186,16 +191,36 @@ export class SimulatedPayoutProvider implements PayoutProvider {
   async createPayout(p: { fundAccountId: string; amountPaise: number; idempotencyKey: string }) {
     const existing = this.byKey.get(p.idempotencyKey);
     if (existing) return this.fetchPayout(existing, false);
-    const accountNumber = this.accounts.get(p.fundAccountId) ?? '';
-    const id = `sim_pout_${randomBytes(6).toString('hex')}`;
+    const accountNumber = this.accounts.get(p.fundAccountId) ?? SimulatedPayoutProvider.last4(p.fundAccountId, 'sim_fa_') ?? '';
+    const id = `sim_pout_${accountNumber.slice(-4) || 'none'}_${randomBytes(6).toString('hex')}`;
     this.payouts.set(id, { accountNumber, amountPaise: p.amountPaise, key: p.idempotencyKey, fetched: 0 });
     this.byKey.set(p.idempotencyKey, id);
     return { id, status: 'processing' as const, utr: null, feesPaise: null, failureReason: null };
   }
 
+  /** Last four account digits carried in an id issued by this provider (`<prefix><last4>_…`). */
+  private static last4(id: string, prefix: string): string | null {
+    const m = id.startsWith(prefix) ? /^(\d{4})_/.exec(id.slice(prefix.length)) : null;
+    return m ? m[1]! : null;
+  }
+
+  private fromValidationId(id: string) {
+    const m = /^sim_fav_(\d{4})_([A-Za-z0-9_-]*)_[0-9a-f]+$/.exec(id);
+    if (!m) return undefined;
+    const v = { accountNumber: m[1]!, holderName: Buffer.from(m[2]!, 'base64url').toString(), polls: 0 };
+    this.validations.set(id, v);
+    return v;
+  }
+
   /** Final state the simulated bank reaches for this payout. */
   outcome(id: string): ProviderPayout {
-    const p = this.payouts.get(id);
+    let p = this.payouts.get(id);
+    const last4 = SimulatedPayoutProvider.last4(id, 'sim_pout_');
+    if (!p && last4) {
+      // Issued by another process (or before a restart): the id says which account it went to.
+      p = { accountNumber: last4, amountPaise: 0, key: '', fetched: 0 };
+      this.payouts.set(id, p);
+    }
     if (!p) return { id, status: 'failed', utr: null, feesPaise: null, failureReason: 'Unknown payout' };
     if (p.accountNumber.endsWith('2222')) return { id, status: 'failed', utr: null, feesPaise: null, failureReason: 'Beneficiary bank is not responding' };
     const utr = `SIMUTR${id.slice(-8).toUpperCase()}`;
@@ -204,6 +229,7 @@ export class SimulatedPayoutProvider implements PayoutProvider {
   }
 
   async fetchPayout(id: string, count = true) {
+    this.outcome(id); // loads a payout issued by another process
     const p = this.payouts.get(id);
     if (p && count) p.fetched++;
     return this.outcome(id);

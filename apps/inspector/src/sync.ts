@@ -8,6 +8,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { api, ApiError } from './api';
 import {
   enqueue,
+  hasLaterPendingMutations,
   hasUnattachedMedia,
   markMutation,
   mediaToProcess,
@@ -18,7 +19,6 @@ import {
   uuid,
   addMedia,
   type JobView,
-  type QueuedMutation,
   type TemplateView,
 } from './store';
 
@@ -57,18 +57,19 @@ export async function pull(): Promise<void> {
   saveJobs(res.data.jobs);
 }
 
-/** Sends pending mutations in order. Stops before a SUBMIT whose photos are not attached yet. */
+/**
+ * Sends pending mutations in order, except that a SUBMIT is held back until it is the inspection's last
+ * queued change and every photo is attached (photos taken offline are attached after Submit was pressed).
+ */
 async function pushMutations(): Promise<void> {
   for (;;) {
     const queue = pendingMutations(50);
     if (!queue.length) return;
-    const batch: QueuedMutation[] = [];
-    for (const m of queue) {
-      if (m.type === 'SUBMIT_INSPECTION' && hasUnattachedMedia(m.inspection_id)) break;
-      batch.push(m);
-    }
+    const batch = queue.filter(
+      (m) => m.type !== 'SUBMIT_INSPECTION' || (!hasUnattachedMedia(m.inspection_id) && !hasLaterPendingMutations(m.inspection_id, m.seq)),
+    );
     if (!batch.length) return;
-    const res = await api<{ data: { results: { client_mutation_id: string; status: string; code?: string; message?: string }[] } }>('/inspector/sync/mutations', {
+    const res = await api<{ data: { results: MutationResult[] } }>('/inspector/sync/mutations', {
       method: 'POST',
       json: { mutations: batch.map((m) => JSON.parse(m.body)) },
     });
@@ -78,10 +79,48 @@ async function pushMutations(): Promise<void> {
       else if (r.code === 'RETRY_LATER' || r.code === 'NOT_PROCESSED') {
         markMutation(r.client_mutation_id, 'pending', r.code, r.message);
         stop = true;
-      } else markMutation(r.client_mutation_id, 'rejected', r.code, r.message);
+      } else markMutation(r.client_mutation_id, 'rejected', r.code, describeRejection(r));
     }
-    if (stop || batch.length < queue.length) return;
+    if (stop) return;
+    // Loop: a SUBMIT held back above may now be the last change and go in the next batch.
   }
+}
+
+interface MutationResult {
+  client_mutation_id: string;
+  status: string;
+  code?: string;
+  message?: string;
+  details?: unknown;
+}
+
+const ISSUE_TEXT: Record<string, string> = {
+  CHECKIN_MISSING: 'check-in',
+  IDENTITY_MISSING: 'registration seen on the car',
+  ODOMETER_MISSING: 'odometer reading',
+  TEST_DRIVE_MISSING: 'test drive (or a reason for skipping it)',
+};
+
+/** Turns the server's reasons (e.g. INSPECTION_INCOMPLETE details) into one line for the inspector. */
+function describeRejection(r: MutationResult): string | undefined {
+  if (!Array.isArray(r.details) || !r.details.length) return r.message;
+  const items = (r.details as { code?: string; ref?: string }[]).map((d) => {
+    const ref = d.ref?.replace(/_/g, ' ');
+    switch (d.code) {
+      case 'SHOT_MISSING':
+        return `photo: ${ref}`;
+      case 'ITEM_PHOTO_MISSING':
+      case 'DAMAGE_PHOTO_MISSING':
+        return `close-up photo: ${ref}`;
+      case 'ANSWER_MISSING':
+        return `checklist: ${ref}`;
+      case 'TYRE_MISSING':
+        return `tyre reading: ${ref}`;
+      default:
+        return (d.code && ISSUE_TEXT[d.code]) ?? [d.code?.toLowerCase().replace(/_/g, ' '), ref].filter(Boolean).join(': ');
+    }
+  });
+  return `${r.message ?? 'Not accepted'}. Missing: ${items.join(', ')}`;
 }
 
 /** Upload pipeline. Returns true when new ATTACH_MEDIA mutations were queued. */

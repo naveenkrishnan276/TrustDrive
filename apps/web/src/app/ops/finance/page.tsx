@@ -42,9 +42,9 @@ function FinanceInner() {
             </button>
           ))}
       </div>
-      {tab === 'payouts' && <Payouts myId={me?.id ?? ''} canManage={can('finance.payout.manage')} />}
+      {tab === 'payouts' && <Payouts myId={me?.can_approve_own_work ? '' : (me?.id ?? '')} canManage={can('finance.payout.manage')} />}
       {tab === 'invoices' && <Invoices canRecord={can('commerce.payment.record')} />}
-      {tab === 'expenses' && <Expenses myId={me?.id ?? ''} canApprove={can('finance.expense.approve')} />}
+      {tab === 'expenses' && <Expenses myId={me?.can_approve_own_work ? '' : (me?.id ?? '')} canApprove={can('finance.expense.approve')} />}
       {tab === 'pnl' && <Pnl initialVehicle={params.get('vehicle')} />}
       {tab === 'exports' && <Exports />}
     </div>
@@ -211,7 +211,9 @@ function PayoutCard({ p, myId, canManage, onChange, onError }: { p: PayoutView; 
   const acc = p.bank_account;
   const open = ['pending_approval', 'approved', 'failed'].includes(p.status);
   const sendableNow = canManage && (p.status === 'approved' || p.status === 'failed') && p.send_blockers.length === 0;
-  const sendable = sendableNow && !p.bank_account_entered_by_me;
+  // myId is blank when this admin may approve their own work (single-operator mode).
+  const enteredByMe = p.bank_account_entered_by_me && myId !== '';
+  const sendable = sendableNow && !enteredByMe;
   return (
     <Card className="space-y-2">
       <div className="flex items-center justify-between">
@@ -248,7 +250,7 @@ function PayoutCard({ p, myId, canManage, onChange, onError }: { p: PayoutView; 
           )}
         </div>
       ) : null}
-      {sendableNow && p.bank_account_entered_by_me && <p className="text-xs text-amber-800">You entered these bank details, so another finance user must send the money.</p>}
+      {sendableNow && enteredByMe && <p className="text-xs text-amber-800">You entered these bank details, so another finance user must send the money.</p>}
       {p.failure_reason && <Alert>{p.failure_reason}</Alert>}
       {open && p.send_blockers.length > 0 && p.status !== 'pending_approval' && <p className="text-xs text-amber-800">{p.send_blockers.join('. ')}</p>}
 

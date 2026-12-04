@@ -86,7 +86,7 @@ export class FinanceService {
     await this.db.transaction().execute(async (trx) => {
       const e = await trx.selectFrom('finance.expenses').selectAll().where('id', '=', id).forUpdate().executeTakeFirst();
       if (!e) throw Errors.notFound('Expense');
-      if (e.created_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone else must approve an expense you created');
+      this.authz.requireSecondPerson(actor, e.created_by, 'Someone else must approve an expense you created');
       if (event === 'reject' && !input.reason) throw Errors.validation('A reason is required to reject');
       await this.transitions.apply(trx, {
         machine: expenseMachine,
@@ -194,7 +194,7 @@ export class FinanceService {
     await this.db.transaction().execute(async (trx) => {
       const p = await trx.selectFrom('finance.payouts').select(['created_by']).where('id', '=', id).forUpdate().executeTakeFirst();
       if (!p) throw Errors.notFound('Payout');
-      if (p.created_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone else must approve a payout you created');
+      this.authz.requireSecondPerson(actor, p.created_by, 'Someone else must approve a payout you created');
       await this.transitions.apply(trx, {
         machine: payoutMachine,
         table: ['finance', 'payouts'],

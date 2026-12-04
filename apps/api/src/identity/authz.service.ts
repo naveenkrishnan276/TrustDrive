@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ROLE_PERMISSIONS, type Permission } from '@trust-drive/domain';
-import { Errors } from '../common/errors';
+import { APP_CONFIG, type AppConfig } from '../config/env';
+import { AppError, Errors } from '../common/errors';
 import type { Actor, ScopeRef } from './actor';
 
 /**
@@ -10,6 +11,23 @@ import type { Actor, ScopeRef } from './actor';
  */
 @Injectable()
 export class AuthzService {
+  constructor(@Inject(APP_CONFIG) private readonly cfg: Pick<AppConfig, 'singleOperator'>) {}
+
+  /**
+   * Two-person rule: whoever did the first step (created an offer, uploaded a document, entered a bank
+   * account) may not approve it. In single-operator mode (SINGLE_OPERATOR_MODE=true) an admin may,
+   * because the company has nobody else to ask; the audit log still records who did both steps.
+   */
+  requireSecondPerson(actor: Actor, firstStepUserId: string | null | undefined, message: string): void {
+    if (firstStepUserId !== actor.userId || this.canApproveOwnWork(actor)) return;
+    throw new AppError('FOUR_EYES_VIOLATION', 403, message);
+  }
+
+  /** True for the admin in single-operator mode (see requireSecondPerson). */
+  canApproveOwnWork(actor: Actor): boolean {
+    return this.cfg.singleOperator && actor.roles.some((r) => r.role === 'admin');
+  }
+
   permissions(actor: Actor): Permission[] {
     const set = new Set<Permission>();
     for (const r of actor.roles) for (const p of ROLE_PERMISSIONS[r.role] ?? []) set.add(p);

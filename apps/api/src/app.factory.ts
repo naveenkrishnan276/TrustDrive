@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import { AppModule } from './app.module';
+import { setupApiDocs } from './platform/api-docs';
 import { AccessLogMiddleware, createLogger, rateLimitMiddleware, RateLimiter } from './platform/observability';
 import { readConfig } from './config/env';
 
@@ -37,6 +38,7 @@ export async function createApp(options: { logger?: false } = {}): Promise<INest
     next();
   });
   app.enableCors({ origin: cfg.WEB_ORIGIN, credentials: true });
+  if (cfg.apiDocsEnabled) setupApiDocs(app);
   app.setGlobalPrefix('v1', {
     exclude: [
       { path: 'healthz', method: RequestMethod.GET },

@@ -9,6 +9,7 @@ coverage/
 !.env.example
 !deploy/.env.staging.example
 .pg-superuser.local
+dev-users.local.md
 .data/
 .storage/
 .expo/

@@ -145,6 +145,8 @@ export interface MeView {
   roles: RoleAssignmentView[];
   permissions: string[];
   mfa: MfaState;
+  /** Single-operator mode: this admin may approve their own offers, documents, expenses and payouts. */
+  can_approve_own_work: boolean;
 }
 
 export const updateMeBody = z.object({ name: z.string().trim().min(1).max(120) }).strict();
@@ -187,6 +189,15 @@ export interface DeviceView {
   app_version: string | null;
   status: 'pending' | 'approved' | 'revoked';
   created_at: string;
+}
+
+/** A device in the back-office list: who it belongs to, and the version to send with approve/revoke. */
+export interface StaffDeviceRow extends DeviceView {
+  version: number;
+  user_name: string | null;
+  user_phone: string;
+  approved_at: string | null;
+  revoked_at: string | null;
 }
 
 // ---------------------------------------------------------------- catalog

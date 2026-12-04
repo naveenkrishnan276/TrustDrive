@@ -193,7 +193,7 @@ export class BankAccountsService {
     await this.db.transaction().execute(async (trx) => {
       const a = await trx.selectFrom('finance.bank_accounts').select(['status', 'added_by']).where('id', '=', id).forUpdate().executeTakeFirst();
       if (!a) throw Errors.notFound('Bank account');
-      if (a.added_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone else must accept a bank account you added');
+      this.authz.requireSecondPerson(actor, a.added_by, 'Someone else must accept a bank account you added');
       if (a.status !== 'name_mismatch') throw Errors.invalidTransition(a.status, 'override');
       await trx.updateTable('finance.bank_accounts').set({ override_by: actor.userId, override_reason: reason, version: sql`version + 1` }).where('id', '=', id).execute();
       await this.audit.record(trx, { actorUserId: actor.userId, action: 'bank_account.name_mismatch_accepted', entityType: 'bank_account', entityId: id, after: { reason }, meta });

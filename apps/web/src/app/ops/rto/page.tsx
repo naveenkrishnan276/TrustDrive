@@ -49,6 +49,8 @@ export default function RtoTransfersPage() {
 
 function Transfer({ initial, onError }: { initial: RtoTransferView; onError: (e: string | null) => void }) {
   const { me } = useSession();
+  // Two-person rule: you check documents others uploaded, unless you may approve your own work (single-operator mode).
+  const checkerId = me?.can_approve_own_work ? undefined : me?.id;
   const [t, setT] = useState(initial);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -125,7 +127,7 @@ function Transfer({ initial, onError }: { initial: RtoTransferView; onError: (e:
                           }}
                         />
                       </label>
-                      {d.status === 'uploaded' && d.uploaded_by !== me?.id && (
+                      {d.status === 'uploaded' && d.uploaded_by !== checkerId && (
                         <>
                           <button className="text-xs font-semibold text-emerald-700" disabled={busy} onClick={() => run(() => post(`/documents/${d.doc_type}/verify`, { status: 'verified' }))}>
                             Mark checked
@@ -142,7 +144,7 @@ function Transfer({ initial, onError }: { initial: RtoTransferView; onError: (e:
                           </button>
                         </>
                       )}
-                      {d.status === 'uploaded' && d.uploaded_by === me?.id && <span className="text-xs text-muted">Someone else checks what you upload</span>}
+                      {d.status === 'uploaded' && d.uploaded_by === checkerId && <span className="text-xs text-muted">Someone else checks what you upload</span>}
                     </div>
                   )}
                 </li>

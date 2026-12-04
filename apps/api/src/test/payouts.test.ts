@@ -231,3 +231,21 @@ describe('automated payouts (RazorpayX) with verified bank accounts', () => {
     expect(view.shared_with_other_payees).toBe(1);
   });
 });
+
+describe('simulated payout provider', () => {
+  it('answers for payouts and validations issued by another process (the worker, or the API before a restart)', async () => {
+    const api = new SimulatedPayoutProvider('secret');
+    const worker = new SimulatedPayoutProvider('secret');
+    const ok = await api.addAccount({ holderName: 'Ravi Kumar', ifsc: 'HDFC0001234', accountNumber: '50100012345678' });
+    const bad = await api.addAccount({ holderName: 'Ravi Kumar', ifsc: 'HDFC0001234', accountNumber: '50100012342222' });
+    expect(await worker.fetchValidation(ok.validationId)).toMatchObject({ state: 'completed', valid: true, registeredName: 'RAVI KUMAR' });
+
+    const paid = await api.createPayout({ fundAccountId: ok.fundAccountId, amountPaise: 7500000, idempotencyKey: 'k1' });
+    expect(await worker.fetchPayout(paid.id)).toMatchObject({ status: 'processed', failureReason: null });
+    const failed = await api.createPayout({ fundAccountId: bad.fundAccountId, amountPaise: 7500000, idempotencyKey: 'k2' });
+    expect(await worker.fetchPayout(failed.id)).toMatchObject({ status: 'failed', failureReason: 'Beneficiary bank is not responding' });
+    // A worker that never saw the account still sends to it correctly.
+    const fromWorker = await worker.createPayout({ fundAccountId: bad.fundAccountId, amountPaise: 100, idempotencyKey: 'k3' });
+    expect((await api.fetchPayout(fromWorker.id)).status).toBe('failed');
+  });
+});

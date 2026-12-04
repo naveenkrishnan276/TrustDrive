@@ -76,8 +76,11 @@ describe('staff, roles and devices', () => {
     expect(reg.body.data.status).toBe('pending');
     const lead = await loginStaff(t, 'qc_lead');
     const pending = await lead.auth(t.http.get('/v1/ops/staff-devices?status=pending')).expect(200);
-    expect(pending.body.data.some((d: { id: string }) => d.id === reg.body.data.id)).toBe(true);
-    const approved = await lead.auth(t.http.post(`/v1/ops/staff-devices/${reg.body.data.id}/approve`)).send({ version: 1 }).expect(200);
+    const listed = pending.body.data.find((d: { id: string }) => d.id === reg.body.data.id);
+    // The back-office screen shows whose device it is and sends the version back with the decision.
+    expect(listed).toMatchObject({ status: 'pending', version: 1, user_id: reg.body.data.user_id, approved_at: null });
+    expect(listed.user_phone).toMatch(/^\+91\d{10}$/);
+    const approved = await lead.auth(t.http.post(`/v1/ops/staff-devices/${reg.body.data.id}/approve`)).send({ version: listed.version }).expect(200);
     expect(approved.body.data.to).toBe('approved');
     // Stale version → conflict; approving twice → invalid transition.
     const stale = await lead.auth(t.http.post(`/v1/ops/staff-devices/${reg.body.data.id}/revoke`)).send({ version: 1 }).expect(409);

@@ -164,6 +164,11 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'inventory.manage',
     'finance.ledger.read',
     'finance.expense.create',
+    // Also the finance steps (migration 0021), so a company with one back-office person can run alone.
+    'finance.expense.approve',
+    'finance.payout.manage',
+    'finance.journal.adjust',
+    'commerce.payment.record',
     'listing.manage',
     'listing.price.manage',
     'commerce.test_drive.manage',

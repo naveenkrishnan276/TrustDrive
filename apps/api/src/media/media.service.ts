@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { MediaView, UploadSlotBody, UploadSlotResult } from '@trust-drive/contracts';
+import type { Permission } from '@trust-drive/domain';
 import { sql } from 'kysely';
 import { DB, type Db, type DbOrTrx } from '../db/database';
 import type { MediaRow } from '../db/types';
@@ -11,6 +12,12 @@ import { STORAGE, type Storage } from './storage';
 
 const UPLOAD_TTL_SECONDS = 600;
 const DOWNLOAD_TTL_SECONDS = 300;
+
+/** Who may view internal (non-restricted) media besides its uploader, by what it was uploaded for. */
+const INTERNAL_MEDIA_READERS: Record<string, Permission[]> = {
+  inspection: ['inspection.qc.review', 'inspection.job.read', 'acquisition.case.read'],
+  case_submission: ['acquisition.case.read'],
+};
 
 /**
  * Direct-to-storage uploads (docs/architecture/08-api-and-flows.md §1.4):
@@ -99,12 +106,47 @@ export class MediaService {
     const row = await this.db.selectFrom('media.media_objects').selectAll().where('id', '=', mediaId).executeTakeFirst();
     if (!row || row.status === 'deleted' || row.status === 'pending') throw Errors.notFound('Media');
     const isOwner = row.uploaded_by === actor.userId;
-    if (!isOwner && !this.authz.can(actor, 'media.restricted.read')) throw Errors.notFound('Media');
+    // Restricted media (documents, KYC, invoices) needs media.restricted.read. Internal media (inspection and
+    // seller photos) is also readable by staff who work with its context, e.g. QC reviewing an inspection
+    // (docs/architecture/06-security.md §2: QC reads inspection data).
+    let allowed = isOwner || this.authz.can(actor, 'media.restricted.read');
+    const contextReaders = row.sensitivity === 'restricted' ? [] : (INTERNAL_MEDIA_READERS[row.owner_context_type] ?? []);
+    if (!allowed && contextReaders.some((p) => this.authz.hasAnywhere(actor, p))) {
+      // City-scoped staff (e.g. a QC reviewer for one city) see only photos of cars in their city.
+      const cityId = await this.contextCityId(row.id, row.owner_context_type);
+      allowed = contextReaders.some((p) => this.authz.can(actor, p, cityId ? { cityId } : {}));
+    }
+    if (!allowed) throw Errors.notFound('Media');
     if (row.sensitivity === 'restricted' && !isOwner) {
       await this.db.insertInto('media.media_access_log').values({ media_id: row.id, user_id: actor.userId, purpose: 'download' }).execute();
     }
     const url = await this.storage.presignDownload(row.bucket, row.object_key, DOWNLOAD_TTL_SECONDS);
     return { url, expires_at: new Date(Date.now() + DOWNLOAD_TTL_SECONDS * 1000).toISOString() };
+  }
+
+  /** City of the seller case an inspection or submission photo belongs to (null if not attached yet). */
+  private async contextCityId(mediaId: string, contextType: string): Promise<string | null> {
+    if (contextType === 'inspection') {
+      const r = await this.db
+        .selectFrom('inspection.inspection_media as im')
+        .innerJoin('inspection.inspections as i', 'i.id', 'im.inspection_id')
+        .innerJoin('inspection.inspection_jobs as j', 'j.id', 'i.job_id')
+        .innerJoin('acquisition.acquisition_cases as c', 'c.id', 'j.case_id')
+        .select('c.city_id')
+        .where('im.media_id', '=', mediaId)
+        .executeTakeFirst();
+      return r?.city_id ?? null;
+    }
+    if (contextType === 'case_submission') {
+      const r = await this.db
+        .selectFrom('acquisition.case_submissions as s')
+        .innerJoin('acquisition.acquisition_cases as c', 'c.id', 's.case_id')
+        .select('c.city_id')
+        .where(sql<boolean>`s.media_ids @> array[${mediaId}]::uuid[]`)
+        .executeTakeFirst();
+      return r?.city_id ?? null;
+    }
+    return null;
   }
 
   /** Validates that media ids belong to the actor, are uploaded and have the expected context. */

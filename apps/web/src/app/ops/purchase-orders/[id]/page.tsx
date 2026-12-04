@@ -108,7 +108,7 @@ export default function PurchaseOrderPage() {
 
       <Card className="space-y-2">
         <h2 className="font-semibold">Documents</h2>
-        <p className="text-xs text-muted">Someone other than the person who uploaded a document must verify it.</p>
+        {!me?.can_approve_own_work && <p className="text-xs text-muted">Someone other than the person who uploaded a document must verify it.</p>}
         <ul className="divide-y divide-line">
           {po.documents
             .filter((d) => d.required || d.status !== 'missing')

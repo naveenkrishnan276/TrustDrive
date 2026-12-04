@@ -109,7 +109,7 @@ export class PurchaseOrdersService {
         .where('d.doc_type', '=', docType)
         .executeTakeFirst();
       if (!row || row.status !== 'uploaded') throw Errors.validation('Upload this document before verifying it');
-      if (row.uploaded_by === actor.userId) throw new AppError('FOUR_EYES_VIOLATION', 403, 'Someone other than the uploader must verify a document');
+      this.authz.requireSecondPerson(actor, row.uploaded_by, 'Someone other than the uploader must verify a document');
       if (input.status === 'rejected' && !input.note) throw Errors.validation('Say why the document is rejected');
       await trx
         .updateTable('acquisition.po_document_checklist')
